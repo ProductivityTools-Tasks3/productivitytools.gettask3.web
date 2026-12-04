@@ -37,6 +37,7 @@ import {
 import { ELEMENT_TITLE } from "../constants";
 import { plateUI } from "../plateUI";
 import { openColorContextMenu } from "../ToolbarButtons";
+import { createTodayShortcutPlugin } from "./todayShortcutPlugin";
 
 const createTitlePlugin = createPluginFactory({
   key: ELEMENT_TITLE,
@@ -269,6 +270,7 @@ export const getEditorPlugins = () =>
       }),
       createMediaEmbedPlugin(),
       createSoftBreakPlugin(),
+      createTodayShortcutPlugin(),
       createTabletAutocompleteFixPlugin(),
     ],
     {

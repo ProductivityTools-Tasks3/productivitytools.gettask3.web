@@ -1,6 +1,8 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
+import { Transforms } from "slate";
 import PlateEditor from "../index";
+import { formatTodayDate } from "../plugins/todayShortcutPlugin";
 
 describe("PlateEditor", () => {
   const sampleValue = [
@@ -253,5 +255,257 @@ describe("PlateEditor", () => {
     } finally {
       openSpy.mockRestore();
     }
+  });
+
+  describe("@today shortcut", () => {
+    const typeChars = (editor, text) => {
+      for (const ch of text) {
+        editor.insertText(ch);
+      }
+    };
+
+    it("formats local dates as zero-padded yyyy.MM.dd via formatTodayDate", () => {
+      expect(formatTodayDate(new Date(2026, 0, 5))).toBe("2026.01.05");
+      expect(formatTodayDate(new Date(2026, 11, 4))).toBe("2026.12.04");
+    });
+
+    it("replaces @today typed character-by-character with yyyy.MM.dd, fires contentChanged, and handles trailing space/Enter", async () => {
+      const initialValue = [
+        { type: "title", children: [{ text: "My Task Title" }] },
+        { type: "p", children: [{ text: "" }] },
+      ];
+      const handleContentChanged = jest.fn();
+      let editor = null;
+
+      render(
+        <PlateEditor
+          content={initialValue}
+          forceResetContent={initialValue}
+          contentChanged={handleContentChanged}
+          onEditorReady={(ed) => {
+            editor = ed;
+          }}
+        />
+      );
+
+      expect(editor).not.toBeNull();
+      const expectedDate = formatTodayDate();
+
+      await act(async () => {
+        Transforms.select(editor, { path: [1, 0], offset: 0 });
+        typeChars(editor, "@today");
+      });
+
+      expect(editor.children[1].children[0].text).toBe(expectedDate);
+      expect(editor.selection.anchor).toEqual({
+        path: [1, 0],
+        offset: expectedDate.length,
+      });
+      expect(handleContentChanged).toHaveBeenCalled();
+      const lastChange =
+        handleContentChanged.mock.calls[handleContentChanged.mock.calls.length - 1][0];
+      expect(lastChange[1].children[0].text).toBe(expectedDate);
+
+      // Typing a space after @today yields "yyyy.MM.dd "
+      await act(async () => {
+        editor.insertText(" ");
+      });
+      expect(editor.children[1].children[0].text).toBe(`${expectedDate} `);
+
+      // Typing @today followed by Enter yields "yyyy.MM.dd" + newline block
+      await act(async () => {
+        typeChars(editor, "@today");
+        editor.insertBreak();
+      });
+      expect(editor.children[1].children[0].text).toBe(`${expectedDate} ${expectedDate}`);
+      expect(editor.children[2].children[0].text).toBe("");
+    });
+
+    it("supports case-insensitive @TODAY and mobile/tablet multi-char autocomplete inserts", async () => {
+      const initialValue = [
+        { type: "title", children: [{ text: "Task" }] },
+        { type: "p", children: [{ text: "" }] },
+      ];
+      let editor = null;
+
+      render(
+        <PlateEditor
+          content={initialValue}
+          forceResetContent={initialValue}
+          contentChanged={jest.fn()}
+          onEditorReady={(ed) => {
+            editor = ed;
+          }}
+        />
+      );
+
+      const expectedDate = formatTodayDate();
+
+      // Case-insensitive @TODAY
+      await act(async () => {
+        Transforms.select(editor, { path: [1, 0], offset: 0 });
+        typeChars(editor, "@TODAY");
+      });
+      expect(editor.children[1].children[0].text).toBe(expectedDate);
+
+      // Mobile multi-char insert: "@" then "today"
+      await act(async () => {
+        editor.insertText(" ");
+        editor.insertText("@");
+        editor.insertText("today");
+      });
+      expect(editor.children[1].children[0].text).toBe(`${expectedDate} ${expectedDate}`);
+
+      // Mobile autocomplete replacing partial prefix "@to" (selecting "to" then inserting "today")
+      await act(async () => {
+        editor.insertText(" ");
+        typeChars(editor, "@to");
+        const endOffset = editor.selection.anchor.offset;
+        Transforms.select(editor, {
+          anchor: { path: [1, 0], offset: endOffset - 2 },
+          focus: { path: [1, 0], offset: endOffset },
+        });
+        editor.insertText("today");
+      });
+      expect(editor.children[1].children[0].text).toBe(
+        `${expectedDate} ${expectedDate} ${expectedDate}`
+      );
+
+      // Mobile swipe keyboard inserting "today " with trailing space after "@"
+      await act(async () => {
+        editor.insertText(" ");
+        editor.insertText("@");
+        editor.insertText("today ");
+      });
+      expect(editor.children[1].children[0].text).toBe(
+        `${expectedDate} ${expectedDate} ${expectedDate} ${expectedDate} `
+      );
+      expect(editor.selection.anchor.offset).toBe(
+        editor.children[1].children[0].text.length
+      );
+    });
+
+    it("respects word boundaries before @ (skips foo@today, replaces note (@today)", async () => {
+      const initialValue = [
+        { type: "title", children: [{ text: "Task" }] },
+        { type: "p", children: [{ text: "" }] },
+      ];
+      let editor = null;
+
+      render(
+        <PlateEditor
+          content={initialValue}
+          forceResetContent={initialValue}
+          contentChanged={jest.fn()}
+          onEditorReady={(ed) => {
+            editor = ed;
+          }}
+        />
+      );
+
+      const expectedDate = formatTodayDate();
+
+      await act(async () => {
+        Transforms.select(editor, { path: [1, 0], offset: 0 });
+        typeChars(editor, "foo@today");
+      });
+      expect(editor.children[1].children[0].text).toBe("foo@today");
+
+      await act(async () => {
+        editor.insertText(" note (@today");
+      });
+      expect(editor.children[1].children[0].text).toBe(`foo@today note (${expectedDate}`);
+    });
+
+    it("preserves text before/after cursor and formatting marks, and works in title, list items, and table cells", async () => {
+      const initialValue = [
+        { type: "title", children: [{ text: "Plan " }] },
+        {
+          type: "p",
+          children: [{ text: "Start  end", bold: true, color: "#1976d2" }],
+        },
+        {
+          type: "ul",
+          children: [
+            {
+              type: "li",
+              children: [{ type: "lic", children: [{ text: "Item " }] }],
+            },
+          ],
+        },
+        {
+          type: "table",
+          children: [
+            {
+              type: "tr",
+              children: [
+                {
+                  type: "td",
+                  children: [{ type: "p", children: [{ text: "Cell " }] }],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+      const handleContentChanged = jest.fn();
+      let editor = null;
+
+      render(
+        <PlateEditor
+          content={initialValue}
+          forceResetContent={initialValue}
+          contentChanged={handleContentChanged}
+          onEditorReady={(ed) => {
+            editor = ed;
+          }}
+        />
+      );
+
+      const expectedDate = formatTodayDate();
+
+      // Middle of formatted paragraph leaf (between "Start " and " end")
+      await act(async () => {
+        Transforms.select(editor, { path: [1, 0], offset: 6 });
+        typeChars(editor, "@today");
+      });
+      expect(editor.children[1].children[0]).toEqual({
+        text: `Start ${expectedDate} end`,
+        bold: true,
+        color: "#1976d2",
+      });
+      expect(editor.selection.anchor).toEqual({
+        path: [1, 0],
+        offset: 6 + expectedDate.length,
+      });
+
+      // Title block (Block 0) updates title and triggers contentChanged
+      await act(async () => {
+        Transforms.select(editor, { path: [0, 0], offset: 5 });
+        typeChars(editor, "@today");
+      });
+      expect(editor.children[0].children[0].text).toBe(`Plan ${expectedDate}`);
+      const lastChange =
+        handleContentChanged.mock.calls[handleContentChanged.mock.calls.length - 1][0];
+      expect(lastChange[0].children[0].text).toBe(`Plan ${expectedDate}`);
+
+      // List item
+      await act(async () => {
+        Transforms.select(editor, { path: [2, 0, 0, 0], offset: 5 });
+        typeChars(editor, "@today");
+      });
+      expect(editor.children[2].children[0].children[0].children[0].text).toBe(
+        `Item ${expectedDate}`
+      );
+
+      // Table cell
+      await act(async () => {
+        Transforms.select(editor, { path: [3, 0, 0, 0, 0], offset: 5 });
+        typeChars(editor, "@today");
+      });
+      expect(
+        editor.children[3].children[0].children[0].children[0].children[0].text
+      ).toBe(`Cell ${expectedDate}`);
+    });
   });
 });

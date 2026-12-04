@@ -20,6 +20,7 @@ export const PlateEditor = ({
   content,
   forceResetContent,
   contentChanged,
+  onEditorReady,
   readOnly = false,
   showDebug = false,
 }) => {
@@ -68,7 +69,7 @@ export const PlateEditor = ({
         firstChildren={
           !readOnly ? (
             <HeadingToolbar className="plate-heading-toolbar">
-              <ToolbarButtons />
+              <ToolbarButtons onEditorReady={onEditorReady} />
             </HeadingToolbar>
           ) : null
         }
