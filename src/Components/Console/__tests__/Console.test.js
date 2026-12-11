@@ -10,6 +10,7 @@ jest.mock("../../../services/apiService", () => ({
   getLast7DaysTree: jest.fn().mockResolvedValue(null),
   updateElement: jest.fn().mockResolvedValue({}),
   addElement: jest.fn().mockResolvedValue(123),
+  moveElement: jest.fn().mockResolvedValue({}),
   finish: jest.fn().mockResolvedValue({}),
   unDone: jest.fn().mockResolvedValue({}),
   start: jest.fn().mockResolvedValue({}),
@@ -629,5 +630,156 @@ describe("Console top bar and inbox buttons", () => {
     const consoleLayout = container.querySelector(".console-layout");
     expect(consoleLayout).toHaveClass("show-tree");
     expect(consoleLayout).not.toHaveClass("show-details");
+  });
+
+  it("moves a task between folders via drag-and-drop with both StructureTree and PlateEditor mounted without backend conflicts", async () => {
+    const freshTree = JSON.parse(JSON.stringify(mockTree));
+    apiService.GetTree.mockResolvedValueOnce(freshTree);
+
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const { container } = render(<Console />);
+
+      // Expand via DeepInbox button so Root (1) -> Work Folder (10) -> Deep Inbox Task (101)
+      // AND Personal Folder (20) are visible, and PlateEditor is mounted for Deep Inbox Task!
+      const deepInboxBtn = await screen.findByText("DeepInbox");
+      fireEvent.click(deepInboxBtn);
+
+      await waitFor(() => {
+        expect(container.querySelector('[elementid="101"] .tree-node-box')).toBeInTheDocument();
+        expect(container.querySelector('[elementid="20"] .tree-node-box')).toBeInTheDocument();
+        expect(container.querySelector(".plate-editor-wrapper")).toBeInTheDocument();
+      });
+
+      const taskRow = container.querySelector('[elementid="101"] .tree-node-box');
+      const personalFolderRow = container.querySelector('[elementid="20"] .tree-node-box');
+      expect(taskRow).toHaveAttribute("draggable", "true");
+
+      fireEvent.dragStart(taskRow);
+      fireEvent.dragEnter(personalFolderRow);
+      fireEvent.dragOver(personalFolderRow);
+      fireEvent.drop(personalFolderRow);
+      fireEvent.dragEnd(taskRow);
+
+      await waitFor(() => {
+        expect(apiService.moveElement).toHaveBeenCalledWith(101, 20);
+      });
+
+      const backendConflictCalls = consoleErrorSpy.mock.calls.filter((args) =>
+        args.join(" ").includes("Cannot have two HTML5 backends")
+      );
+      expect(backendConflictCalls).toHaveLength(0);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("handles dropping onto a folder with null elements without crashing and preserves unrelated selectedElement parentId", async () => {
+    const treeWithNullElements = {
+      elementId: 1,
+      parentId: null,
+      name: "Root",
+      status: "New",
+      type: "User",
+      inboxName: null,
+      elements: [
+        {
+          elementId: 10,
+          parentId: 1,
+          name: "Work Folder",
+          status: "New",
+          type: "TaskBag",
+          inboxName: "WorkInbox",
+          elements: [
+            {
+              elementId: 101,
+              parentId: 10,
+              name: "Selected Task A",
+              status: "New",
+              type: "Task",
+              details: '[{"type":"title","children":[{"text":"Selected Task A"}]},{"type":"p","children":[{"text":""}]}]',
+              elements: [],
+            },
+            {
+              elementId: 102,
+              parentId: 10,
+              name: "Dragged Task B",
+              status: "New",
+              type: "Task",
+              elements: [],
+            },
+          ],
+        },
+        {
+          elementId: 30,
+          parentId: 1,
+          name: "Empty Null Folder",
+          status: "New",
+          type: "TaskBag",
+          inboxName: null,
+          elements: null,
+        },
+      ],
+    };
+
+    apiService.GetTree.mockResolvedValueOnce(treeWithNullElements);
+    const { container } = render(<Console />);
+
+    // Open Work Folder via its inbox button
+    const workInboxBtn = await screen.findByText("WorkInbox");
+    fireEvent.click(workInboxBtn);
+
+    await waitFor(() => {
+      expect(container.querySelector('[elementid="101"] .tree-node-box')).toBeInTheDocument();
+      expect(container.querySelector('[elementid="102"] .tree-node-box')).toBeInTheDocument();
+      expect(container.querySelector('[elementid="30"] .tree-node-box')).toBeInTheDocument();
+    });
+
+    // Select Task A (101)
+    fireEvent.click(screen.getByText("Selected Task A"));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    });
+
+    // Drag Task B (102) into Empty Null Folder (30)
+    const taskBRow = container.querySelector('[elementid="102"] .tree-node-box');
+    const nullFolderRow = container.querySelector('[elementid="30"] .tree-node-box');
+
+    fireEvent.dragStart(taskBRow);
+    fireEvent.dragEnter(nullFolderRow);
+    fireEvent.dragOver(nullFolderRow);
+    fireEvent.drop(nullFolderRow);
+    fireEvent.dragEnd(taskBRow);
+
+    await waitFor(() => {
+      expect(apiService.moveElement).toHaveBeenCalledWith(102, 30);
+    });
+
+    // Click Save on Task A — its ParentId MUST still be 10 (Work Folder), NOT 30!
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(apiService.updateElement).toHaveBeenCalledWith(
+        10,
+        101,
+        "Selected Task A",
+        expect.any(String)
+      );
+    });
+
+    // Attempt to drop Work Folder (10) onto its own child Selected Task A (101) — must be ignored safely
+    apiService.moveElement.mockClear();
+    const workFolderRow = container.querySelector('[elementid="10"] > .MuiTreeItem-content .tree-node-box');
+    const taskARow = container.querySelector('[elementid="101"] .tree-node-box');
+
+    fireEvent.dragStart(workFolderRow);
+    fireEvent.dragEnter(taskARow);
+    fireEvent.dragOver(taskARow);
+    fireEvent.drop(taskARow);
+    fireEvent.dragEnd(workFolderRow);
+
+    expect(apiService.moveElement).not.toHaveBeenCalled();
+    expect(container.querySelector('[elementid="10"]')).toBeInTheDocument();
+    expect(container.querySelector('[elementid="101"]')).toBeInTheDocument();
   });
 });

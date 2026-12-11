@@ -14,6 +14,8 @@ import { useAuth } from "../../Session/AuthContext";
 import SessionBar from "../../Session/SessionBar";
 
 import StructureTree from "../StructureTree";
+import DragAutoScroll from "../StructureTree/DragAutoScroll";
+import { canMoveElement, findParentElement } from "../StructureTree/treeDragUtils";
 import ItemDetails from "../ItemDetails";
 import {
   loadCachedInboxes,
@@ -349,7 +351,11 @@ export default function Console() {
 
   function updateStatus(elementToUpdate, newStatus) {
     if (!elementToUpdate) return;
-    setSelectedElement((prev) => (prev ? { ...prev, status: newStatus } : prev));
+    setSelectedElement((prev) =>
+      prev && String(prev.elementId) === String(elementToUpdate.elementId)
+        ? { ...prev, status: newStatus }
+        : prev
+    );
 
     let newList = { ...list };
     let element = findElement(newList, elementToUpdate.elementId);
@@ -361,7 +367,11 @@ export default function Console() {
 
   function updateElementInList(elementToUpdate, propertyName, propertyValue) {
     if (!elementToUpdate) return;
-    setSelectedElement((prev) => (prev ? { ...prev, [propertyName]: propertyValue } : prev));
+    setSelectedElement((prev) =>
+      prev && String(prev.elementId) === String(elementToUpdate.elementId)
+        ? { ...prev, [propertyName]: propertyValue }
+        : prev
+    );
     let newList = { ...list };
     let element = findElement(newList, elementToUpdate.elementId);
     if (element) {
@@ -429,15 +439,45 @@ export default function Console() {
   }
 
   function changeParent(child, newParentId) {
-    var childobject = findElement(list, child.elementId);
-    var currentparent = findElement(list, child.parentId);
-    currentparent.elements = currentparent.elements.filter((item) => item !== childobject);
-    var parentobject = findElement(list, newParentId);
-    parentobject.elements.push(childobject);
-    updateElementInList(child, "parentId", newParentId);
-    Promise.resolve(apiService.moveElement(child.elementId, newParentId)).finally(() => {
-      setTreeVersion((v) => v + 1);
-    });
+    if (!child || child.elementId === undefined || child.elementId === null) return;
+    if (newParentId === undefined || newParentId === null) return;
+    if (isRootElement(child)) return;
+
+    const childObject = findElement(list, child.elementId);
+    const targetParent = findElement(list, newParentId);
+    if (!childObject || !targetParent) return;
+    if (!canMoveElement(childObject, targetParent)) return;
+
+    const currentParent =
+      (childObject.parentId !== undefined && childObject.parentId !== null
+        ? findElement(list, childObject.parentId)
+        : null) || findParentElement(list, childObject.elementId);
+    if (!currentParent || !Array.isArray(currentParent.elements)) return;
+    if (String(currentParent.elementId) === String(targetParent.elementId)) return;
+
+    currentParent.elements = currentParent.elements.filter(
+      (item) => String(item.elementId) !== String(childObject.elementId)
+    );
+    if (!Array.isArray(targetParent.elements)) {
+      targetParent.elements = [];
+    }
+    childObject.parentId = targetParent.elementId;
+    targetParent.elements = [...targetParent.elements, childObject];
+
+    setSelectedElement((prev) =>
+      prev && String(prev.elementId) === String(childObject.elementId)
+        ? { ...prev, parentId: targetParent.elementId }
+        : prev
+    );
+    setList({ ...list });
+
+    Promise.resolve(apiService.moveElement(childObject.elementId, targetParent.elementId))
+      .catch((err) => {
+        console.error("Failed to move element", err);
+      })
+      .finally(() => {
+        setTreeVersion((v) => v + 1);
+      });
   }
 
   function addElement(selectedTreeId) {
@@ -486,14 +526,21 @@ export default function Console() {
 
   function addElementToTree(element) {
     let parent = findElement(list, element.parentId);
+    if (!parent) return;
+    if (!Array.isArray(parent.elements)) {
+      parent.elements = [];
+    }
     parent.elements.push(element);
     setTreeVersion((v) => v + 1);
   }
 
   function removeElementFromTheTree(element) {
     let parent = findElement(list, element.parentId);
+    if (!parent || !Array.isArray(parent.elements)) return;
     var index = parent.elements.indexOf(element);
-    parent.elements.splice(index, 1);
+    if (index >= 0) {
+      parent.elements.splice(index, 1);
+    }
     setTreeVersion((v) => v + 1);
   }
 
@@ -783,6 +830,7 @@ export default function Console() {
       <div className={`console-layout ${mobileView === "details" ? "show-details" : "show-tree"}`}>
         <div className="tree-column">
           <DndProvider backend={HTML5Backend}>
+            <DragAutoScroll />
             <StructureTree
               list={list}
               isLoading={isTreeLoading}

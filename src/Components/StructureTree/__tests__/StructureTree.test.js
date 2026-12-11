@@ -1,6 +1,7 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import StructureTree from "../index";
+import { computeEdgeScrollDelta } from "../DragAutoScroll";
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
 
@@ -292,5 +293,193 @@ describe("StructureTree", () => {
 
     childCheckbox.click();
     expect(handleFinish).toHaveBeenCalledWith(10, "Finished");
+  });
+
+  const dndTree = {
+    elementId: 1,
+    parentId: null,
+    name: "user@example.com",
+    status: "New",
+    type: "User",
+    elements: [
+      {
+        elementId: 10,
+        parentId: 1,
+        name: "Folder A",
+        status: "New",
+        type: "TaskBag",
+        elements: [
+          {
+            elementId: 101,
+            parentId: 10,
+            name: "Task One",
+            status: "New",
+            type: "Task",
+            elements: [],
+          },
+        ],
+      },
+      {
+        elementId: 20,
+        parentId: 1,
+        name: "Folder B",
+        status: "New",
+        type: "TaskBag",
+        elements: [],
+      },
+    ],
+  };
+
+  it("sets draggable='true' and drag handle on non-root rows without nesting draggable on outer li or root", () => {
+    const { container } = render(
+      <DndProvider backend={HTML5Backend}>
+        <StructureTree
+          list={dndTree}
+          expanded={["1", "10"]}
+          nodeSelect={jest.fn()}
+          changeParentAction={jest.fn()}
+        />
+      </DndProvider>
+    );
+
+    const rootLi = container.querySelector('[elementid="1"]');
+    const rootRow = container.querySelector('[elementid="1"] .tree-node-box');
+    const folderALi = container.querySelector('[elementid="10"]');
+    const folderARow = container.querySelector('[elementid="10"] > .MuiTreeItem-content .tree-node-box');
+    const task1Row = container.querySelector('[elementid="101"] .tree-node-box');
+
+    expect(rootLi.getAttribute("draggable")).not.toBe("true");
+    expect(rootRow.getAttribute("draggable")).not.toBe("true");
+    expect(rootRow.querySelector(".tree-drag-handle")).not.toBeInTheDocument();
+
+    expect(folderALi.getAttribute("draggable")).not.toBe("true");
+    expect(folderARow).toHaveAttribute("draggable", "true");
+    expect(folderARow.querySelector(".tree-drag-handle")).toBeInTheDocument();
+
+    expect(task1Row).toHaveAttribute("draggable", "true");
+    expect(task1Row.querySelector(".tree-drag-handle")).toBeInTheDocument();
+  });
+
+  it("moves a task between folders via HTML5 drag-and-drop and shows drop indicator", () => {
+    const handleChangeParent = jest.fn();
+    const { container } = render(
+      <DndProvider backend={HTML5Backend}>
+        <StructureTree
+          list={dndTree}
+          expanded={["1", "10"]}
+          nodeSelect={jest.fn()}
+          changeParentAction={handleChangeParent}
+        />
+      </DndProvider>
+    );
+
+    const task1Row = container.querySelector('[elementid="101"] .tree-node-box');
+    const folderBRow = container.querySelector('[elementid="20"] .tree-node-box');
+
+    fireEvent.dragStart(task1Row);
+    fireEvent.dragEnter(folderBRow);
+    fireEvent.dragOver(folderBRow);
+
+    expect(folderBRow).toHaveClass("is-drop-target");
+    expect(screen.getByText("Drop Here!")).toBeInTheDocument();
+
+    fireEvent.drop(folderBRow);
+    fireEvent.dragEnd(task1Row);
+
+    expect(handleChangeParent).toHaveBeenCalledTimes(1);
+    expect(handleChangeParent).toHaveBeenCalledWith(
+      expect.objectContaining({ elementId: 101, parentId: 10, name: "Task One" }),
+      20
+    );
+  });
+
+  it("blocks invalid HTML5 drops onto self, current parent, or own descendant", () => {
+    const handleChangeParent = jest.fn();
+    const { container } = render(
+      <DndProvider backend={HTML5Backend}>
+        <StructureTree
+          list={dndTree}
+          expanded={["1", "10"]}
+          nodeSelect={jest.fn()}
+          changeParentAction={handleChangeParent}
+        />
+      </DndProvider>
+    );
+
+    const folderARow = container.querySelector('[elementid="10"] > .MuiTreeItem-content .tree-node-box');
+    const task1Row = container.querySelector('[elementid="101"] .tree-node-box');
+
+    // Drop Task One onto its own current parent (Folder A)
+    fireEvent.dragStart(task1Row);
+    fireEvent.dragEnter(folderARow);
+    fireEvent.dragOver(folderARow);
+    expect(screen.queryByText("Drop Here!")).not.toBeInTheDocument();
+    fireEvent.drop(folderARow);
+    fireEvent.dragEnd(task1Row);
+
+    // Drop Folder A onto its own child (Task One)
+    fireEvent.dragStart(folderARow);
+    fireEvent.dragEnter(task1Row);
+    fireEvent.dragOver(task1Row);
+    expect(screen.queryByText("Drop Here!")).not.toBeInTheDocument();
+    fireEvent.drop(task1Row);
+    fireEvent.dragEnd(folderARow);
+
+    // Drop Task One onto itself
+    fireEvent.dragStart(task1Row);
+    fireEvent.dragEnter(task1Row);
+    fireEvent.dragOver(task1Row);
+    fireEvent.drop(task1Row);
+    fireEvent.dragEnd(task1Row);
+
+    expect(handleChangeParent).not.toHaveBeenCalled();
+  });
+
+  it("supports touch drag-and-drop between folders via the drag handle", () => {
+    const handleChangeParent = jest.fn();
+    const { container } = render(
+      <DndProvider backend={HTML5Backend}>
+        <StructureTree
+          list={dndTree}
+          expanded={["1", "10"]}
+          nodeSelect={jest.fn()}
+          changeParentAction={handleChangeParent}
+        />
+      </DndProvider>
+    );
+
+    const task1Handle = container.querySelector('[elementid="101"] .tree-drag-handle');
+    const folderBRow = container.querySelector('[elementid="20"] .tree-node-box');
+
+    const originalElementFromPoint = document.elementFromPoint;
+    document.elementFromPoint = jest.fn().mockReturnValue(folderBRow);
+
+    try {
+      fireEvent.touchStart(task1Handle, {
+        touches: [{ clientX: 40, clientY: 100 }],
+      });
+      fireEvent.touchMove(task1Handle, {
+        touches: [{ clientX: 40, clientY: 200 }],
+      });
+
+      expect(folderBRow).toHaveClass("is-drop-target");
+      expect(screen.getByText("Drop Here!")).toBeInTheDocument();
+
+      fireEvent.touchEnd(task1Handle);
+
+      expect(handleChangeParent).toHaveBeenCalledTimes(1);
+      expect(handleChangeParent).toHaveBeenCalledWith(
+        expect.objectContaining({ elementId: 101 }),
+        20
+      );
+    } finally {
+      document.elementFromPoint = originalElementFromPoint;
+    }
+  });
+
+  it("computes edge auto-scroll deltas near top and bottom boundaries", () => {
+    expect(computeEdgeScrollDelta(10, 0, 800, 100, 100)).toBeLessThan(0);
+    expect(computeEdgeScrollDelta(790, 0, 800, 100, 100)).toBeGreaterThan(0);
+    expect(computeEdgeScrollDelta(400, 0, 800, 100, 100)).toBe(0);
   });
 });

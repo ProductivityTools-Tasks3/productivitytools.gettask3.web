@@ -333,7 +333,6 @@
 
 .tree {
   text-align: left;
-  user-select: none;
 }
 
 .MuiTreeItem-label {
@@ -985,7 +984,7 @@
 .styledTreeItem .MuiTreeItem-content {
   border-radius: 4px;
   margin: 0 2px;
-  padding: 1px px;
+  padding: 1px 4px;
   min-height: 20px;
   box-sizing: border-box;
   transition: background-color 0.15s ease, box-shadow 0.15s ease;
@@ -1044,6 +1043,56 @@
   display: flex;
   align-items: center;
   width: 100%;
+  border-radius: 4px;
+  transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.tree-node-box[draggable="true"] {
+  -webkit-user-drag: element;
+  cursor: grab;
+}
+
+.tree-node-box[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.tree-node-box.is-dragging {
+  opacity: 0.45;
+}
+
+.tree-node-box.is-drop-target {
+  background-color: #e8f5e9;
+  outline: 1.5px dashed #4caf50;
+  outline-offset: -1px;
+}
+
+.tree-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  cursor: grab;
+  padding: 2px 1px;
+  margin-right: 1px;
+  flex-shrink: 0;
+  touch-action: none;
+  border-radius: 3px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.tree-drag-handle svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tree-node-box:hover .tree-drag-handle,
+.tree-drag-handle:hover {
+  color: #475569;
+}
+
+.tree-drag-handle:active {
+  cursor: grabbing;
+  color: #1976d2;
 }
 
 /* Checkbox */

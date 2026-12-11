@@ -1,12 +1,12 @@
 import TreeItem from "@material-ui/lab/TreeItem";
-//import Collapse from '@material-ui/core/Collapse';
 import Box from "@mui/material/Box";
 import Checkbox from "@mui/material/Checkbox";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useDrag, useDrop } from "react-dnd";
 import { Menu, MenuItem } from "@mui/material";
+import { MdDragIndicator } from "react-icons/md";
 import apiService from "../../services/apiService";
-
+import { canMoveElement } from "./treeDragUtils";
 
 function formatCreatedDate(created) {
   if (!created) return null;
@@ -28,51 +28,74 @@ function formatCreatedDate(created) {
 
 export default function StyledTreeItem(props) {
   const {
-    key,
     nodeId,
     element,
     isRoot = false,
     changeParent,
     unDoneAction,
     finishAction,
+    addAction,
+    removeAction,
     onNodeSelect,
     showCreatedDate = true,
+    isTouchDragging = false,
+    isTouchDropTarget = false,
+    onTouchDragStart,
+    onTouchDragMove,
+    onTouchDragEnd,
+    onTouchDragCancel,
     ...rest
   } = props;
 
   const isRootNode = Boolean(isRoot || element?.type === "User" || element?.parentId === null);
 
-  const [{ isDragging }, dragRef] = useDrag({
-    type: "pet",
-    item: element,
-    collect: (monitor) => ({
-      isDragging: monitor.isDragging(),
+  const [{ isDragging }, dragRef] = useDrag(
+    () => ({
+      type: "pet",
+      item: () => element,
+      canDrag: () => !isRootNode,
+      collect: (monitor) => ({
+        isDragging: monitor.isDragging(),
+      }),
     }),
-  });
+    [element, isRootNode]
+  );
 
-  const [{ isOver }, dropRef] = useDrop({
-    accept: "pet",
-    drop: (item) => {
-      console.log(item);
-      changeParent(item, element.elementId);
+  const [{ isOver, canDrop }, dropRef] = useDrop(
+    () => ({
+      accept: "pet",
+      canDrop: (item) => canMoveElement(item, element),
+      drop: (item, monitor) => {
+        if (monitor.didDrop()) return;
+        if (canMoveElement(item, element) && changeParent) {
+          changeParent(item, element.elementId);
+        }
+      },
+      collect: (monitor) => ({
+        isOver: monitor.isOver({ shallow: true }),
+        canDrop: monitor.canDrop(),
+      }),
+    }),
+    [element, changeParent]
+  );
+
+  const setRowRef = useCallback(
+    (node) => {
+      dropRef(node);
+      if (!isRootNode) {
+        dragRef(node);
+      } else {
+        dragRef(null);
+      }
     },
-    collect: (monitor) => ({
-      isOver: monitor.isOver(),
-    }),
-  });
+    [dragRef, dropRef, isRootNode]
+  );
 
-  const itemChecked = (status) => {
-    if (status === "Finished") {
-      return true;
-    } else {
-      return false;
-    }
-  };
+  const itemChecked = (status) => status === "Finished";
 
   const handleCheckboxChange = (elementId, value) => {
     if (isRootNode) return;
     if (value) {
-      console.log("undone1");
       unDoneAction(elementId, "New");
     } else {
       finishAction(elementId, "Finished");
@@ -82,27 +105,31 @@ export default function StyledTreeItem(props) {
   const [contextMenu, setContextMenu] = useState(null);
   const handleContextMenu = (event) => {
     setContextMenu(null);
-    console.log("handleContextMenu");
-    console.log(event);
     event.preventDefault();
-    setContextMenu(contextMenu == null ? { mouseX: event.clientX + 2, mouseY: event.clientY - 6 } : null);
+    setContextMenu(
+      contextMenu == null
+        ? { mouseX: event.clientX + 2, mouseY: event.clientY - 6 }
+        : null
+    );
   };
 
   const handleClose = () => {
-    console.log(props);
     setContextMenu(null);
   };
 
   const newTask = (event) => {
-    props.addAction();
+    if (addAction) {
+      addAction();
+    }
     setContextMenu(null);
     event.preventDefault();
   };
 
-  const remove = (element) => {
-    console.log("remove", element);
-    apiService.remove(element.elementId);
-    props.removeAction(element);
+  const remove = (el) => {
+    apiService.remove(el.elementId);
+    if (removeAction) {
+      removeAction(el);
+    }
   };
 
   const handleNameClick = (e) => {
@@ -116,28 +143,86 @@ export default function StyledTreeItem(props) {
     e.stopPropagation();
   };
 
+  const handleDragHandleClick = (e) => {
+    e.stopPropagation();
+  };
+
+  const handleHandleTouchStart = (e) => {
+    if (isRootNode || !onTouchDragStart) return;
+    e.stopPropagation();
+    onTouchDragStart(element, e);
+  };
+
+  const handleHandleTouchMove = (e) => {
+    if (isRootNode || !onTouchDragMove) return;
+    e.stopPropagation();
+    onTouchDragMove(e);
+  };
+
+  const handleHandleTouchEnd = (e) => {
+    if (isRootNode || !onTouchDragEnd) return;
+    e.stopPropagation();
+    onTouchDragEnd(e);
+  };
+
+  const handleHandleTouchCancel = (e) => {
+    if (isRootNode || !onTouchDragCancel) return;
+    e.stopPropagation();
+    onTouchDragCancel(e);
+  };
+
   const hasInboxName = Boolean(element?.inboxName?.trim());
   const createdDate = formatCreatedDate(element?.created || element?.Created);
+  const showDraggingState = isDragging || isTouchDragging;
+  const showDropTargetState = (isOver && canDrop) || isTouchDropTarget;
 
   return (
     <TreeItem
-      ref={dragRef}
       className="styledTreeItem"
       elementid={element.elementId}
       {...rest}
       nodeId={nodeId}
-      key={key}
       label={
-        <Box ref={dropRef} onClick={handleNameClick} onContextMenu={handleContextMenu} className="tree-node-box">
+        <Box
+          ref={setRowRef}
+          data-tree-drop-id={element.elementId}
+          onClick={handleNameClick}
+          onContextMenu={handleContextMenu}
+          className={`tree-node-box${showDraggingState ? " is-dragging" : ""}${
+            showDropTargetState ? " is-drop-target" : ""
+          }`}
+        >
           <Menu
             open={contextMenu !== null}
             onClose={handleClose}
             anchorReference="anchorPosition"
-            anchorPosition={contextMenu !== null ? { top: contextMenu.mouseY, left: contextMenu.mouseX } : undefined}
+            anchorPosition={
+              contextMenu !== null
+                ? { top: contextMenu.mouseY, left: contextMenu.mouseX }
+                : undefined
+            }
           >
-            <MenuItem onClick={newTask}>New task under &nbsp;<b>{element.name}</b></MenuItem>
-            <MenuItem onClick={() => remove(element)}>Remove &nbsp;<b>{element.name}</b></MenuItem>
+            <MenuItem onClick={newTask}>
+              New task under &nbsp;<b>{element.name}</b>
+            </MenuItem>
+            <MenuItem onClick={() => remove(element)}>
+              Remove &nbsp;<b>{element.name}</b>
+            </MenuItem>
           </Menu>
+          {!isRootNode && (
+            <span
+              className="tree-drag-handle"
+              title="Drag to move to another folder"
+              aria-label={`Drag ${element.name} to move`}
+              onClick={handleDragHandleClick}
+              onTouchStart={handleHandleTouchStart}
+              onTouchMove={handleHandleTouchMove}
+              onTouchEnd={handleHandleTouchEnd}
+              onTouchCancel={handleHandleTouchCancel}
+            >
+              <MdDragIndicator aria-hidden="true" />
+            </span>
+          )}
           <Checkbox
             className="checkbox task-checkbox"
             size="small"
@@ -148,7 +233,9 @@ export default function StyledTreeItem(props) {
           />
 
           <span
-            className={`${element.status} ${element.type} task-name-span ${hasInboxName ? "has-inbox-name" : ""}`}
+            className={`${element.status} ${element.type} task-name-span ${
+              hasInboxName ? "has-inbox-name" : ""
+            }`}
             onClick={handleNameClick}
           >
             <span className="task-name-text">{element.name}</span>
@@ -158,11 +245,11 @@ export default function StyledTreeItem(props) {
             {showCreatedDate && createdDate && (
               <span className="task-created-date">{createdDate}</span>
             )}
-            {isDragging && <span> 😱</span>}
-            {isOver && <span className="drop-indicator">Drop Here!</span>}
+            {showDraggingState && <span> 😱</span>}
+            {showDropTargetState && <span className="drop-indicator">Drop Here!</span>}
           </span>
         </Box>
       }
-    ></TreeItem>
+    />
   );
 }
