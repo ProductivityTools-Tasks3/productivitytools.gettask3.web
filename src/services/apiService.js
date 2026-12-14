@@ -84,7 +84,15 @@ async function changeType(elementId, type) {
 
 
 
-async function addElement(parentId, value, details) {
+async function getElement(elementId) {
+    let call = async (header) => {
+        const response = await axios.get(`${config.PATH_BASE}Task/${elementId}`, header);
+        return response.data;
+    };
+    return await callAuthorizedEndpointWithStatus(call, "Request to refresh task", "Task refreshed from server");
+}
+
+async function addElement(parentId, value, details, options = {}) {
     console.log("update element");
     console.log(value);
     let call = async (header) => {
@@ -92,16 +100,22 @@ async function addElement(parentId, value, details) {
         const response = await axios.post(`${config.PATH_BASE}Task/Add`, data, header)
         return response.data;
     }
+    if (options?.silent) {
+        return await callAuthorizedEndpointSilent(call);
+    }
     return await callAuthorizedEndpointWithStatus(call, "Request create element", "Element created");
 }
 
-async function updateElement(parentId, elementId, value, details) {
+async function updateElement(parentId, elementId, value, details, options = {}) {
     console.log("update element");
     console.log(value);
     let call = async (header) => {
         const data = { ParentId: parentId, ElementId: elementId, Name: value, Details: details, DetailsType: 'Slate' };
         const response = await axios.post(`${config.PATH_BASE}Task/Update`, data, header)
         return response.data;
+    }
+    if (options?.silent) {
+        return await callAuthorizedEndpointSilent(call);
     }
     return await callAuthorizedEndpointWithStatus(call, "Request to update element", "Element updated");
 }
@@ -113,6 +127,20 @@ async function moveElement(elementId, targetParentId) {
         return response.data;
     }
     return await callAuthorizedEndpointWithStatus(call, "Request to move element", "Element moved");
+}
+
+async function callAuthorizedEndpointSilent(call) {
+    try {
+        return await callAuthorizedEndpoint(call);
+    } catch (error) {
+        const errText =
+            error?.response?.data?.message ||
+            (typeof error?.response?.data === "string" ? error.response.data : null) ||
+            error?.message ||
+            "Request failed";
+        statusService.error(errText);
+        throw error;
+    }
 }
 
 async function callAuthorizedEndpointWithStatus(call, pendingMessage, successMessage) {
@@ -195,6 +223,7 @@ const service= {
     getDate,
     GetTree,
     getLast7DaysTree,
+    getElement,
     finish,
     remove,
     unDone,

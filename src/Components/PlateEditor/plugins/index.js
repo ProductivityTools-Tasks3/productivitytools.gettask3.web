@@ -68,7 +68,7 @@ const createTabletAutocompleteFixPlugin = createPluginFactory({
     };
 
     editor.insertText = (text) => {
-      if (!isPasteOrDrop && typeof text === "string" && editor.selection) {
+      if (!isPasteOrDrop && !editor._isFlushingPendingDiff && typeof text === "string" && editor.selection) {
         const trimmed = text.trim();
         const { anchor, focus } = editor.selection;
         const isCollapsed =

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useMemo } from "react";
+import React, { useEffect, useState, useRef, useMemo, useCallback } from "react";
 import Button from "@mui/material/Button";
 import ButtonGroup from "@mui/material/ButtonGroup";
 import Dialog from "@mui/material/Dialog";
@@ -174,6 +174,7 @@ export default function Console() {
   const [showCreatedDate, setShowCreatedDate] = useState(true);
   const [showDebug, setShowDebug] = useState(false);
   const [treeVersion, setTreeVersion] = useState(0);
+  const [treeRefreshNonce, setTreeRefreshNonce] = useState(0);
   const [isTreeLoading, setIsTreeLoading] = useState(false);
 
   const [cachedInboxes, setCachedInboxes] = useState(() => loadCachedInboxes());
@@ -182,6 +183,13 @@ export default function Console() {
   const [isSyncingQueue, setIsSyncingQueue] = useState(false);
 
   const isMountedRef = useRef(true);
+  const listRef = useRef(list);
+  listRef.current = list;
+  const selectedElementRef = useRef(selectedElement);
+  selectedElementRef.current = selectedElement;
+  const newElementRef = useRef(newElement);
+  newElementRef.current = newElement;
+  const clientInstanceCounterRef = useRef(0);
   const fetchSeqRef = useRef(0);
   const mutationSeqRef = useRef(0);
   const isFlushingRef = useRef(false);
@@ -239,6 +247,7 @@ export default function Console() {
     const pathIds = getPathToElement(treeRoot, targetId);
     setExpandedNodes(pathIds);
     console.log("Set selected element", se);
+    setNewElement(null);
     setSelectedElement(se);
     setMobileView("tree");
     return true;
@@ -264,6 +273,18 @@ export default function Console() {
           const focusId = pendingFocusInboxIdRef.current;
           pendingFocusInboxIdRef.current = null;
           applyInboxSelection(r, focusId);
+        } else if (
+          selectedElementRef.current?.elementId != null &&
+          !newElementRef.current
+        ) {
+          const refreshedSelected = findElement(r, selectedElementRef.current.elementId);
+          if (refreshedSelected) {
+            if (selectedElementRef.current._clientInstanceId) {
+              refreshedSelected._clientInstanceId = selectedElementRef.current._clientInstanceId;
+            }
+            setSelectedElement(refreshedSelected);
+            setTreeRefreshNonce((v) => v + 1);
+          }
         }
         if (mutationSeqRef.current !== mutationAtStart && !isFlushingRef.current) {
           fetchTree();
@@ -429,6 +450,7 @@ export default function Console() {
   function nodeSelect(nodeId) {
     var se = findElement(list, nodeId);
     console.log("Set selected element", se);
+    setNewElement(null);
     setSelectedElement(se);
     setMobileView("details");
   }
@@ -482,7 +504,11 @@ export default function Console() {
 
   function addElement(selectedTreeId) {
     const nowIso = new Date().toISOString();
-    let newElement = {
+    clientInstanceCounterRef.current += 1;
+    const clientInstanceId = `new-${clientInstanceCounterRef.current}-${Date.now()}`;
+    let createdNewElement = {
+      _clientInstanceId: clientInstanceId,
+      autoCreate: true,
       name: "Task name",
       type: 2,
       elementId: null,
@@ -498,7 +524,7 @@ export default function Console() {
       details: '[{"type":"title","children":[{"text":"Task name"}]},{"type":"p","children":[{"text":""}]}]',
     };
 
-    setNewElement(newElement);
+    setNewElement(createdNewElement);
     setMobileView("details");
   }
 
@@ -507,32 +533,105 @@ export default function Console() {
   };
 
   const updateNewElement = (propertyName, propertyValue) => {
-    setNewElement({ ...newElement, [propertyName]: propertyValue });
+    setNewElement((prev) => (prev ? { ...prev, [propertyName]: propertyValue } : prev));
   };
 
-  const saveNewElement = (id, details) => {
-    setNewElement({ ...newElement, elementId: id, details: details, detailsType: "Slate" });
-  };
+  const saveNewElement = useCallback(
+    (id, details, name, clientInstanceId, elementSnapshot = null, shouldSelect = true) => {
+      const pending = newElementRef.current;
+      const matchesPending = Boolean(
+        pending && (!clientInstanceId || pending._clientInstanceId === clientInstanceId)
+      );
+      const baseElement = matchesPending ? pending : elementSnapshot;
+      if (!baseElement) return;
 
-  useEffect(() => {
-    console.log("NewElement: " + newElement);
-    console.log("NEwElementId: =" + newElement?.elementId);
-    if (newElement && newElement.elementId) {
-      addElementToTree(newElement);
-      nodeSelect(newElement.elementId);
-      setNewElement(null);
-    }
-  }, [newElement && newElement.elementId]);
+      const createdElement = {
+        ...baseElement,
+        elementId: id,
+        name: name !== undefined ? name : baseElement.name,
+        details,
+        detailsType: "Slate",
+        autoCreate: false,
+      };
 
-  function addElementToTree(element) {
-    let parent = findElement(list, element.parentId);
-    if (!parent) return;
-    if (!Array.isArray(parent.elements)) {
-      parent.elements = [];
+      const currentList = listRef.current;
+      const parent = findElement(currentList, createdElement.parentId);
+      if (parent) {
+        if (!Array.isArray(parent.elements)) {
+          parent.elements = [];
+        }
+        const alreadyExists = parent.elements.some(
+          (el) => el && String(el.elementId) === String(id)
+        );
+        if (!alreadyExists) {
+          parent.elements = [...parent.elements, createdElement];
+          setList({ ...currentList });
+        }
+      }
+      setTreeVersion((v) => v + 1);
+      if (shouldSelect && matchesPending) {
+        setSelectedElement(createdElement);
+        setNewElement(null);
+      }
+    },
+    []
+  );
+
+  const handleElementSaved = useCallback((elementId, patch, options = {}) => {
+    if (elementId === undefined || elementId === null || !patch) return;
+    const currentList = listRef.current;
+    const node = findElement(currentList, elementId);
+    let nameChanged = false;
+    if (node) {
+      nameChanged = patch.name !== undefined && node.name !== patch.name;
+      if (patch.name !== undefined) node.name = patch.name;
+      if (patch.details !== undefined) node.details = patch.details;
+      if (patch.detailsType !== undefined) node.detailsType = patch.detailsType;
     }
-    parent.elements.push(element);
+
+    if (!options?.silent || nameChanged) {
+      if (node) {
+        setList({ ...currentList });
+      }
+      setSelectedElement((prev) =>
+        prev && String(prev.elementId) === String(elementId) ? { ...prev, ...patch } : prev
+      );
+    }
+  }, []);
+
+  const handleElementRefreshed = useCallback((fetchedElement) => {
+    if (!fetchedElement || fetchedElement.elementId == null) return;
+    const targetId = fetchedElement.elementId;
+    const currentList = listRef.current;
+    const node = findElement(currentList, targetId);
+
+    const refreshedFields = {
+      elementId: fetchedElement.elementId,
+      parentId: fetchedElement.parentId,
+      name: fetchedElement.name,
+      details: fetchedElement.details,
+      detailsType: fetchedElement.detailsType || "Slate",
+      inboxName: fetchedElement.inboxName ?? null,
+      type: fetchedElement.type,
+      status: fetchedElement.status,
+      created: fetchedElement.created,
+      initialization: fetchedElement.initialization,
+      started: fetchedElement.started,
+      finished: fetchedElement.finished,
+    };
+
+    if (node) {
+      Object.assign(node, refreshedFields);
+      setList({ ...currentList });
+    }
+
+    setSelectedElement((prev) =>
+      prev && String(prev.elementId) === String(targetId)
+        ? { ...prev, ...refreshedFields }
+        : prev
+    );
     setTreeVersion((v) => v + 1);
-  }
+  }, []);
 
   function removeElementFromTheTree(element) {
     let parent = findElement(list, element.parentId);
@@ -709,10 +808,14 @@ export default function Console() {
           selectedElement={selectedElement}
           isRoot={isRootElement(selectedElement)}
           treeVersion={treeVersion}
+          treeRefreshNonce={treeRefreshNonce}
           showDebug={showDebug}
           finishAction={finishItem}
           unDoneAction={unDoneElement}
           onChange={updateElement}
+          onElementSaved={handleElementSaved}
+          onElementRefreshed={handleElementRefreshed}
+          saveNewElement={saveNewElement}
           isSticky={isSticky}
           onBack={handleBackToTree}
         />
@@ -723,6 +826,8 @@ export default function Console() {
           selectedElement={newElement}
           showDebug={showDebug}
           onChange={updateNewElement}
+          onElementSaved={handleElementSaved}
+          onElementRefreshed={handleElementRefreshed}
           saveNewElement={saveNewElement}
           isSticky={isSticky}
           onBack={handleBackToTree}

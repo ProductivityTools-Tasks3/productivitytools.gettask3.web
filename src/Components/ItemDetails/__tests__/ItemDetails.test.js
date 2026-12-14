@@ -6,6 +6,7 @@ import apiService from "../../../services/apiService";
 jest.mock("../../../services/apiService", () => ({
   updateElement: jest.fn().mockResolvedValue({}),
   addElement: jest.fn().mockResolvedValue(123),
+  getElement: jest.fn().mockResolvedValue(null),
   start: jest.fn().mockResolvedValue({}),
   changeType: jest.fn().mockResolvedValue(true),
   setInboxName: jest.fn().mockResolvedValue({}),

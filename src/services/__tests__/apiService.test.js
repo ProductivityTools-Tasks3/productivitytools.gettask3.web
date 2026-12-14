@@ -115,4 +115,48 @@ describe("apiService long-running session, token handling, and statusService rep
       redirectUrl: "https://antigravity.google/cb?code=gt3_code_1&state=s1",
     });
   });
+
+  it("fetches a single task via GET Task/{elementId} with Bearer auth and reports status", async () => {
+    getAuthToken.mockResolvedValue("valid-token");
+    const taskPayload = {
+      elementId: 49189,
+      parentId: 123,
+      name: "Refreshed task",
+      details: '[{"type":"title","children":[{"text":"Refreshed task"}]}]',
+      detailsType: "Slate",
+      type: "Task",
+      status: "InProgress",
+    };
+    axios.get.mockResolvedValue({ data: taskPayload });
+
+    const result = await apiService.getElement(49189);
+
+    expect(axios.get).toHaveBeenCalledWith(
+      expect.stringContaining("Task/49189"),
+      { headers: { Authorization: "Bearer valid-token" } }
+    );
+    expect(result).toEqual(taskPayload);
+    expect(statusService.getState().current.message).toBe("Task refreshed from server");
+  });
+
+  it("supports silent autosave updates without spamming statusService while still surfacing errors", async () => {
+    getAuthToken.mockResolvedValue("valid-token");
+    axios.post.mockResolvedValueOnce({ data: {} });
+
+    await apiService.updateElement(1, 10, "Task", "[]", { silent: true });
+
+    expect(axios.post).toHaveBeenCalledWith(
+      expect.stringContaining("Task/Update"),
+      { ParentId: 1, ElementId: 10, Name: "Task", Details: "[]", DetailsType: "Slate" },
+      { headers: { Authorization: "Bearer valid-token" } }
+    );
+    expect(statusService.getState().current).toBeNull();
+
+    axios.post.mockRejectedValueOnce(new Error("Autosave network error"));
+    await expect(
+      apiService.updateElement(1, 10, "Task", "[]", { silent: true })
+    ).rejects.toThrow("Autosave network error");
+    expect(statusService.getState().current.type).toBe("error");
+    expect(statusService.getState().current.message).toBe("Autosave network error");
+  });
 });

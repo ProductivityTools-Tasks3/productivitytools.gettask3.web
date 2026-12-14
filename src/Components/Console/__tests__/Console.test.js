@@ -8,6 +8,7 @@ import { useAuth } from "../../../Session/AuthContext";
 jest.mock("../../../services/apiService", () => ({
   GetTree: jest.fn(),
   getLast7DaysTree: jest.fn().mockResolvedValue(null),
+  getElement: jest.fn().mockResolvedValue(null),
   updateElement: jest.fn().mockResolvedValue({}),
   addElement: jest.fn().mockResolvedValue(123),
   moveElement: jest.fn().mockResolvedValue({}),
@@ -781,5 +782,82 @@ describe("Console top bar and inbox buttons", () => {
     expect(apiService.moveElement).not.toHaveBeenCalled();
     expect(container.querySelector('[elementid="10"]')).toBeInTheDocument();
     expect(container.querySelector('[elementid="101"]')).toBeInTheDocument();
+  });
+
+  it("refreshes a selected task via per-task Refresh button, reloading PlateEditor content and syncing tree item name/status", async () => {
+    const freshTree = JSON.parse(JSON.stringify(mockTree));
+    apiService.GetTree.mockResolvedValueOnce(freshTree);
+    apiService.getElement.mockResolvedValueOnce({
+      elementId: 101,
+      parentId: 10,
+      name: "MCP Updated Task",
+      details: JSON.stringify([
+        { type: "title", children: [{ text: "MCP Updated Task" }] },
+        { type: "p", children: [{ text: "Fresh body from MCP server" }] },
+      ]),
+      detailsType: "Slate",
+      inboxName: "DeepInbox",
+      type: "Task",
+      status: "InProgress",
+      created: "2024-03-05T09:15:00",
+      initialization: "2024-03-05T09:15:00",
+      started: "2024-03-05T10:00:00",
+      finished: null,
+    });
+
+    const { container } = render(<Console />);
+
+    const deepInboxBtn = await screen.findByText("DeepInbox");
+    fireEvent.click(deepInboxBtn);
+
+    const taskRefreshBtn = await screen.findByTestId("refresh-task-button");
+    expect(taskRefreshBtn).not.toBeDisabled();
+
+    fireEvent.click(taskRefreshBtn);
+
+    await waitFor(() => {
+      expect(apiService.getElement).toHaveBeenCalledWith(101);
+      expect(screen.getByText("Fresh body from MCP server")).toBeInTheDocument();
+      const treeNode = container.querySelector('[elementid="101"] .task-name-text');
+      expect(treeNode).toHaveTextContent("MCP Updated Task");
+    });
+  });
+
+  it("still inserts a newly auto-created task into the tree without stealing selection when user switches tasks mid-add", async () => {
+    const freshTree = JSON.parse(JSON.stringify(mockTree));
+    apiService.GetTree.mockResolvedValueOnce(freshTree);
+
+    let resolveAdd;
+    apiService.addElement.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAdd = resolve;
+        })
+    );
+
+    const { container } = render(<Console />);
+
+    // Open context menu on Root and create a new task (autoCreate addElement starts in flight)
+    const rootName = await screen.findByText("Root");
+    fireEvent.contextMenu(rootName);
+    fireEvent.click(await screen.findByText(/New task under/i));
+
+    await waitFor(() => {
+      expect(apiService.addElement).toHaveBeenCalledTimes(1);
+    });
+
+    // Switch to PersonalInbox BEFORE addElement resolves
+    fireEvent.click(screen.getByText("PersonalInbox"));
+    await waitFor(() => {
+      expect(container.querySelector('[elementid="201"]')).toHaveClass("Mui-selected");
+    });
+
+    // Now addElement resolves -> task 999 must be inserted under Root WITHOUT hijacking selection from 201
+    resolveAdd(999);
+
+    await waitFor(() => {
+      expect(container.querySelector('[elementid="999"]')).toBeInTheDocument();
+      expect(container.querySelector('[elementid="201"]')).toHaveClass("Mui-selected");
+    });
   });
 });

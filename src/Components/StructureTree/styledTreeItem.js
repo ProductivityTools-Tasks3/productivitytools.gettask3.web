@@ -118,14 +118,17 @@ export default function StyledTreeItem(props) {
   };
 
   const newTask = (event) => {
+    event.stopPropagation();
+    event.preventDefault();
     if (addAction) {
       addAction();
     }
     setContextMenu(null);
-    event.preventDefault();
   };
 
-  const remove = (el) => {
+  const remove = (event, el) => {
+    event.stopPropagation();
+    setContextMenu(null);
     apiService.remove(el.elementId);
     if (removeAction) {
       removeAction(el);
@@ -205,7 +208,7 @@ export default function StyledTreeItem(props) {
             <MenuItem onClick={newTask}>
               New task under &nbsp;<b>{element.name}</b>
             </MenuItem>
-            <MenuItem onClick={() => remove(element)}>
+            <MenuItem onClick={(e) => remove(e, element)}>
               Remove &nbsp;<b>{element.name}</b>
             </MenuItem>
           </Menu>
