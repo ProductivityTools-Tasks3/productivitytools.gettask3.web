@@ -68,8 +68,46 @@ describe("SessionBar", () => {
 
     const debugCheckbox = screen.getByRole("checkbox", { name: "Show debug" });
     expect(debugCheckbox).not.toBeChecked();
+    expect(screen.queryByTestId("mcp-server-url")).not.toBeInTheDocument();
 
     fireEvent.click(debugCheckbox);
     expect(handleToggleDebug).toHaveBeenCalledWith(true);
+  });
+
+  it("displays copyable MCP server URL next to Show debug when showDebug is true and copies it on click", async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    const originalClipboard = navigator.clipboard;
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    try {
+      const { rerender } = render(
+        <SessionBar showDebug={true} onToggleShowDebug={jest.fn()} />
+      );
+
+      const mcpBtn = screen.getByTestId("mcp-server-url");
+      expect(mcpBtn).toBeInTheDocument();
+      expect(mcpBtn).toHaveTextContent("MCP: https://tasks-api.productivitytools.top/mcp");
+
+      fireEvent.click(mcpBtn);
+
+      await waitFor(() => {
+        expect(writeText).toHaveBeenCalledWith("https://tasks-api.productivitytools.top/mcp");
+        expect(mcpBtn).toHaveTextContent("Copied!");
+        expect(screen.getByTestId("session-bar-status")).toHaveTextContent(
+          "MCP server URL copied to clipboard!"
+        );
+      });
+
+      rerender(<SessionBar showDebug={false} onToggleShowDebug={jest.fn()} />);
+      expect(screen.queryByTestId("mcp-server-url")).not.toBeInTheDocument();
+    } finally {
+      Object.defineProperty(navigator, "clipboard", {
+        value: originalClipboard,
+        configurable: true,
+      });
+    }
   });
 });

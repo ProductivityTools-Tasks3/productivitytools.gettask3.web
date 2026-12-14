@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Tooltip from "@mui/material/Tooltip";
 import Popover from "@mui/material/Popover";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -12,19 +12,49 @@ import {
   MdClose,
   MdCloudDone,
   MdCloudOff,
+  MdContentCopy,
+  MdCheck,
 } from "react-icons/md";
 import moment from "moment";
 import { useAuth } from "./AuthContext";
 import statusService from "../services/statusService";
+import { getMcpServerUrl } from "../Consts";
+
+async function copyTextToClipboard(text) {
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand("copy");
+  document.body.removeChild(textarea);
+}
 
 export default function SessionBar({ showDebug = false, onToggleShowDebug }) {
   const { user, tokenRefreshTime, refreshToken } = useAuth();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [mcpCopied, setMcpCopied] = useState(false);
+  const mcpCopiedTimerRef = useRef(null);
   const [statusState, setStatusState] = useState(() => statusService.getState());
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
   const [popoverAnchor, setPopoverAnchor] = useState(null);
+  const mcpServerUrl = getMcpServerUrl();
+
+  useEffect(() => {
+    return () => {
+      if (mcpCopiedTimerRef.current) {
+        clearTimeout(mcpCopiedTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = statusService.subscribe((state) => {
@@ -56,6 +86,24 @@ export default function SessionBar({ showDebug = false, onToggleShowDebug }) {
       statusService.error("Token refresh failed");
     } finally {
       setIsRefreshing(false);
+    }
+  };
+
+  const handleCopyMcpUrl = async () => {
+    try {
+      await copyTextToClipboard(mcpServerUrl);
+      setMcpCopied(true);
+      statusService.success("MCP server URL copied to clipboard!");
+      if (mcpCopiedTimerRef.current) {
+        clearTimeout(mcpCopiedTimerRef.current);
+      }
+      mcpCopiedTimerRef.current = setTimeout(() => {
+        setMcpCopied(false);
+        mcpCopiedTimerRef.current = null;
+      }, 1800);
+    } catch (err) {
+      console.error("Failed to copy MCP URL:", err);
+      statusService.error("Failed to copy MCP server URL");
     }
   };
 
@@ -148,6 +196,27 @@ export default function SessionBar({ showDebug = false, onToggleShowDebug }) {
               <span>Show debug</span>
             </label>
           </>
+        )}
+
+        {showDebug && (
+          <Tooltip title="Kliknij, aby skopiować adres serwera MCP">
+            <button
+              type="button"
+              className={`session-bar-mcp-btn${mcpCopied ? " is-copied" : ""}`}
+              data-testid="mcp-server-url"
+              onClick={handleCopyMcpUrl}
+            >
+              <span>MCP: {mcpServerUrl}</span>
+              {mcpCopied ? (
+                <>
+                  <MdCheck size={13} className="session-bar-mcp-icon is-copied" aria-hidden="true" />
+                  <span className="session-bar-mcp-copied">Copied!</span>
+                </>
+              ) : (
+                <MdContentCopy size={12} className="session-bar-mcp-icon" aria-hidden="true" />
+              )}
+            </button>
+          </Tooltip>
         )}
       </div>
 

@@ -18,3 +18,11 @@ const prod = {
 }
 
 export const config = process.env.NODE_ENV === 'development' ? prod : prod;
+
+export function getApiOrigin(pathBase = config.PATH_BASE) {
+    return (pathBase || '').replace(/\/api\/?$/i, '').replace(/\/+$/, '');
+}
+
+export function getMcpServerUrl(pathBase = config.PATH_BASE) {
+    return `${getApiOrigin(pathBase)}/mcp`;
+}

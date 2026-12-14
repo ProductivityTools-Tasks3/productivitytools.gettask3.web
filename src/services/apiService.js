@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { config } from '../Consts';
+import { config, getApiOrigin } from '../Consts';
 import { getAuthToken, auth } from '../Session/firebase';
 import statusService from './statusService';
 
@@ -176,6 +176,21 @@ async function clearInboxName(elementId) {
     return await callAuthorizedEndpointWithStatus(call, "Request to clear inbox name", "Inbox name cleared on the server");
 }
 
+async function approveMcpOAuth(payload) {
+    const oauthOrigin = getApiOrigin();
+    let call = async (header) => {
+        const response = await axios.post(`${oauthOrigin}/oauth/approve`, payload, {
+            ...header,
+            headers: {
+                ...header.headers,
+                "Content-Type": "application/json",
+            },
+        });
+        return response.data;
+    };
+    return await callAuthorizedEndpoint(call);
+}
+
 const service= {
     getDate,
     GetTree,
@@ -189,7 +204,8 @@ const service= {
     start,
     changeType,
     setInboxName,
-    clearInboxName
+    clearInboxName,
+    approveMcpOAuth
 }
 
 export default service

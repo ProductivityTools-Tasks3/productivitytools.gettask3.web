@@ -82,4 +82,37 @@ describe("apiService long-running session, token handling, and statusService rep
     expect(status.current.type).toBe("success");
     expect(status.current.message).toBe("Task tree received!");
   });
+
+  it("posts OAuth consent approval to /oauth/approve on the API origin with Firebase Bearer JWT", async () => {
+    getAuthToken.mockResolvedValue("firebase-id-token");
+    axios.post.mockResolvedValue({
+      data: { redirectUrl: "https://antigravity.google/cb?code=gt3_code_1&state=s1" },
+    });
+
+    const payload = {
+      client_id: "gt3_client_1",
+      redirect_uri: "https://antigravity.google/cb",
+      scope: "mcp:read mcp:write",
+      state: "s1",
+      code_challenge: "ch1",
+      code_challenge_method: "S256",
+      resource: "https://tasks-api.productivitytools.top/mcp",
+    };
+
+    const result = await apiService.approveMcpOAuth(payload);
+
+    expect(axios.post).toHaveBeenCalledWith(
+      "https://tasks-api.productivitytools.top/oauth/approve",
+      payload,
+      {
+        headers: {
+          Authorization: "Bearer firebase-id-token",
+          "Content-Type": "application/json",
+        },
+      }
+    );
+    expect(result).toEqual({
+      redirectUrl: "https://antigravity.google/cb?code=gt3_code_1&state=s1",
+    });
+  });
 });
