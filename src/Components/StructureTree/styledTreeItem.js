@@ -38,6 +38,7 @@ export default function StyledTreeItem(props) {
     removeAction,
     onNodeSelect,
     showCreatedDate = true,
+    showIds = false,
     isTouchDragging = false,
     isTouchDropTarget = false,
     onTouchDragStart,
@@ -241,6 +242,15 @@ export default function StyledTreeItem(props) {
             }`}
             onClick={handleNameClick}
           >
+            {showIds && element?.elementId != null && (
+              <span
+                className="task-id-badge"
+                data-testid="tree-item-id"
+                title={`ID: ${element.elementId}`}
+              >
+                #{element.elementId}
+              </span>
+            )}
             <span className="task-name-text">{element.name}</span>
             {element.elements && element.elements.length > 0 && (
               <span className="task-count-badge">{element.elements.length}</span>

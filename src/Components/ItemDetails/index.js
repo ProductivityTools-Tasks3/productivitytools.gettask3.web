@@ -623,10 +623,11 @@ export default function ItemDetails({
 
     if (type === "update" && prevEl.elementId != null) {
       const runUpdate = () =>
-        apiService
-          .updateElement(prevEl.parentId, prevEl.elementId, nameToSave, detailsJson, {
+        Promise.resolve(
+          apiService.updateElement(prevEl.parentId, prevEl.elementId, nameToSave, detailsJson, {
             silent: true,
           })
+        )
           .then(() => {
             if (onElementSavedRef.current) {
               onElementSavedRef.current(
@@ -649,8 +650,11 @@ export default function ItemDetails({
       Promise.resolve(afterPromise)
         .then((newId) => {
           if (newId === null || newId === undefined) return undefined;
-          return apiService
-            .updateElement(prevEl.parentId, newId, nameToSave, detailsJson, { silent: true })
+          return Promise.resolve(
+            apiService.updateElement(prevEl.parentId, newId, nameToSave, detailsJson, {
+              silent: true,
+            })
+          )
             .then(() => {
               if (onElementSavedRef.current) {
                 onElementSavedRef.current(
@@ -742,11 +746,11 @@ export default function ItemDetails({
               .catch(() => {});
           }
         } else if (liveSig !== lastSavedSignatureRef.current) {
-          apiService
-            .updateElement(currentEl.parentId, currentEl.elementId, nameToSave, detailsJson, {
+          Promise.resolve(
+            apiService.updateElement(currentEl.parentId, currentEl.elementId, nameToSave, detailsJson, {
               silent: true,
             })
-            .catch(() => {});
+          ).catch(() => {});
         }
       } else if (currentFlight && currentFlight.isAdd && liveSig !== currentFlight.savingSignature) {
         Promise.resolve(currentFlight.promise)
@@ -1002,7 +1006,8 @@ export default function ItemDetails({
   );
   const isBagNode = selectedElement?.type === "TaskBag" || selectedElement?.type === "User";
   const createdDateLabel = formatHeaderDate(selectedElement?.created || selectedElement?.Created);
-  const hasSavedElementId = (elementRef.current?.elementId ?? selectedElement?.elementId) != null;
+  const displayElementId = elementRef.current?.elementId ?? selectedElement?.elementId;
+  const hasSavedElementId = displayElementId != null;
 
   if (selectedElement != null) {
     return (
@@ -1047,6 +1052,15 @@ export default function ItemDetails({
             </div>
 
             <div className="task-card-header-right">
+              {displayElementId != null && (
+                <span
+                  className="task-card-id"
+                  data-testid="task-card-id"
+                  title={`ID: ${displayElementId}`}
+                >
+                  #{displayElementId}
+                </span>
+              )}
               {createdDateLabel && (
                 <span className="task-card-date" title={`Created: ${createdDateLabel}`}>
                   {createdDateLabel}

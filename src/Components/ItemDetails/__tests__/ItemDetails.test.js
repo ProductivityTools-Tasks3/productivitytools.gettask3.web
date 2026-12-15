@@ -209,4 +209,39 @@ describe("ItemDetails", () => {
     rerender(<ItemDetails selectedElement={userRootElement} isRoot={true} onChange={jest.fn()} />);
     expect(await screen.findByTestId("bag-charts")).toBeInTheDocument();
   });
+
+  it("displays #elementId next to created date in task card header for saved tasks and omits it when elementId is null", () => {
+    const taskWithDate = {
+      ...initialTask,
+      created: "2025-07-04T15:20:00",
+    };
+
+    const { rerender, container } = render(
+      <ItemDetails selectedElement={taskWithDate} onChange={jest.fn()} />
+    );
+
+    const cardId = screen.getByTestId("task-card-id");
+    expect(cardId).toHaveTextContent("#10");
+    expect(cardId).toHaveAttribute("title", "ID: 10");
+    expect(cardId).toHaveClass("task-card-id");
+
+    const headerRight = container.querySelector(".task-card-header-right");
+    expect(headerRight).toContainElement(cardId);
+    expect(headerRight.querySelector(".task-card-date")).toHaveTextContent("2025-07-04");
+
+    const unsavedTask = {
+      ...taskWithDate,
+      elementId: null,
+      _clientInstanceId: "unsaved-1",
+    };
+    rerender(<ItemDetails selectedElement={unsavedTask} onChange={jest.fn()} />);
+    expect(screen.queryByTestId("task-card-id")).not.toBeInTheDocument();
+
+    const savedWithNewId = {
+      ...unsavedTask,
+      elementId: 456,
+    };
+    rerender(<ItemDetails selectedElement={savedWithNewId} onChange={jest.fn()} />);
+    expect(screen.getByTestId("task-card-id")).toHaveTextContent("#456");
+  });
 });

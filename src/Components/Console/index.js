@@ -172,6 +172,7 @@ export default function Console() {
   const [newElement, setNewElement] = useState(null);
   const [expandedNodes, setExpandedNodes] = useState([]);
   const [showCreatedDate, setShowCreatedDate] = useState(true);
+  const [showIds, setShowIds] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const [treeVersion, setTreeVersion] = useState(0);
   const [treeRefreshNonce, setTreeRefreshNonce] = useState(0);
@@ -902,6 +903,18 @@ export default function Console() {
             label="Dates"
             className="show-dates-switch"
           />
+          <FormControlLabel
+            control={
+              <Switch
+                size="small"
+                color="primary"
+                checked={showIds}
+                onChange={(e) => setShowIds(e.target.checked)}
+              />
+            }
+            label="Show ids"
+            className="show-ids-switch"
+          />
           <Button
             variant="outlined"
             size="small"
@@ -949,6 +962,7 @@ export default function Console() {
               removeAction={removeElementFromTheTree}
               changeParentAction={changeParent}
               showCreatedDate={showCreatedDate}
+              showIds={showIds}
             />
           </DndProvider>
         </div>

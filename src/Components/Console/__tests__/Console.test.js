@@ -260,6 +260,41 @@ describe("Console top bar and inbox buttons", () => {
     expect(screen.getAllByText("2024-05-18").length).toBeGreaterThanOrEqual(1);
   });
 
+  it("toggles element IDs on the tree via top bar Show ids switch while always showing selected task ID in details header", async () => {
+    const { container } = render(<Console />);
+
+    const personalInboxBtn = await screen.findByText("PersonalInbox");
+    fireEvent.click(personalInboxBtn);
+
+    const showIdsSwitch = screen.getByRole("checkbox", { name: "Show ids" });
+    const datesSwitch = screen.getByRole("checkbox", { name: "Dates" });
+    expect(showIdsSwitch.closest(".top-bar-right")).toBeInTheDocument();
+    expect(datesSwitch.closest(".show-dates-switch").nextElementSibling).toBe(
+      showIdsSwitch.closest(".show-ids-switch")
+    );
+    expect(showIdsSwitch).not.toBeChecked();
+    expect(container.querySelectorAll(".task-id-badge").length).toBe(0);
+
+    // Task ID is always shown in ItemDetails header next to the created date even when Show ids is off
+    const cardId = screen.getByTestId("task-card-id");
+    expect(cardId).toHaveTextContent("#201");
+    expect(cardId.closest(".task-card-header-right")).toBeInTheDocument();
+
+    // Turn Show ids ON
+    fireEvent.click(showIdsSwitch);
+    expect(showIdsSwitch).toBeChecked();
+
+    expect(container.querySelector('[elementid="1"] .task-id-badge')).toHaveTextContent("#1");
+    expect(container.querySelector('[elementid="20"] .task-id-badge')).toHaveTextContent("#20");
+    expect(container.querySelector('[elementid="201"] .task-id-badge')).toHaveTextContent("#201");
+
+    // Turn Show ids OFF again -> tree badges disappear, details header ID remains
+    fireEvent.click(showIdsSwitch);
+    expect(showIdsSwitch).not.toBeChecked();
+    expect(container.querySelectorAll(".task-id-badge").length).toBe(0);
+    expect(screen.getByTestId("task-card-id")).toHaveTextContent("#201");
+  });
+
   it("blocks completing the main root node in both tree checkbox and item details", async () => {
     const { container } = render(<Console />);
 

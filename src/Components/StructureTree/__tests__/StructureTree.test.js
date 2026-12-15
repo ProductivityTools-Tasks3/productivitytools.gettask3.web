@@ -250,6 +250,48 @@ describe("StructureTree", () => {
     expect(container.querySelector(".task-created-date")).not.toBeInTheDocument();
   });
 
+  it("hides element IDs by default and displays #elementId badges on root and child nodes when showIds is true", () => {
+    const { rerender, container } = render(
+      <DndProvider backend={HTML5Backend}>
+        <StructureTree
+          list={multiNodeTree}
+          expanded={["1"]}
+          nodeSelect={jest.fn()}
+        />
+      </DndProvider>
+    );
+
+    expect(container.querySelectorAll(".task-id-badge").length).toBe(0);
+
+    rerender(
+      <DndProvider backend={HTML5Backend}>
+        <StructureTree
+          list={multiNodeTree}
+          expanded={["1"]}
+          showIds={true}
+          nodeSelect={jest.fn()}
+        />
+      </DndProvider>
+    );
+
+    expect(container.querySelector('[elementid="1"] .task-id-badge')).toHaveTextContent("#1");
+    expect(container.querySelector('[elementid="10"] .task-id-badge')).toHaveTextContent("#10");
+    expect(container.querySelector('[elementid="20"] .task-id-badge')).toHaveTextContent("#20");
+
+    rerender(
+      <DndProvider backend={HTML5Backend}>
+        <StructureTree
+          list={multiNodeTree}
+          expanded={["1"]}
+          showIds={false}
+          nodeSelect={jest.fn()}
+        />
+      </DndProvider>
+    );
+
+    expect(container.querySelectorAll(".task-id-badge").length).toBe(0);
+  });
+
   it("disables checkbox on root (User/email) node and keeps child task checkboxes enabled", () => {
     const handleFinish = jest.fn();
     const userRootTree = {

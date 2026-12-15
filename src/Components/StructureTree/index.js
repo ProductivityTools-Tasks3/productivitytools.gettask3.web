@@ -117,6 +117,7 @@ export default function StructureTree(props) {
   }, []);
 
   const showCreatedDate = props.showCreatedDate !== undefined ? props.showCreatedDate : true;
+  const showIds = Boolean(props.showIds);
 
   function GetNode(node, isRoot = false) {
     if (node !== undefined && node !== null) {
@@ -142,6 +143,7 @@ export default function StructureTree(props) {
           removeAction={props.removeAction}
           onNodeSelect={props.nodeSelect}
           showCreatedDate={showCreatedDate}
+          showIds={showIds}
           isTouchDragging={touchDragState?.sourceId === nodeIdStr}
           isTouchDropTarget={touchDragState?.targetId === nodeIdStr}
           onTouchDragStart={handleTouchDragStart}
